@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
 import 'data/database.dart';
+import 'providers/app_providers.dart';
 import 'theme/app_theme.dart';
 import 'ui/shell.dart';
 
@@ -25,15 +26,31 @@ Future<void> main() async {
   );
 }
 
-class LiftLogApp extends StatelessWidget {
+class LiftLogApp extends ConsumerStatefulWidget {
   const LiftLogApp({super.key});
 
   @override
+  ConsumerState<LiftLogApp> createState() => _LiftLogAppState();
+}
+
+class _LiftLogAppState extends ConsumerState<LiftLogApp> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final controller = ref.read(appControllerProvider.notifier);
+      controller.loadTheme();
+      controller.loadNavPrefs();
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final light = ref.watch(appControllerProvider).lightTheme;
     return MaterialApp(
       title: 'Lift Log',
       debugShowCheckedModeBanner: false,
-      theme: buildAppTheme(),
+      theme: buildAppTheme(light: light),
       scrollBehavior: const AppScrollBehavior(),
       home: const AppShell(),
     );
@@ -46,9 +63,9 @@ class AppScrollBehavior extends MaterialScrollBehavior {
 
   @override
   Set<PointerDeviceKind> get dragDevices => {
-        PointerDeviceKind.touch,
-        PointerDeviceKind.mouse,
-        PointerDeviceKind.trackpad,
-        PointerDeviceKind.stylus,
-      };
+    PointerDeviceKind.touch,
+    PointerDeviceKind.mouse,
+    PointerDeviceKind.trackpad,
+    PointerDeviceKind.stylus,
+  };
 }

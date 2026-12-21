@@ -9,7 +9,9 @@ import '../../domain/models.dart';
 import '../../providers/app_providers.dart';
 import '../../theme/app_theme.dart';
 import '../guide/user_guide.dart';
+import '../stats/stats_screen.dart';
 import '../widgets/common.dart';
+import 'exercise_picker_sheet.dart';
 
 class WorkoutScreen extends ConsumerWidget {
   const WorkoutScreen({super.key});
@@ -19,18 +21,24 @@ class WorkoutScreen extends ConsumerWidget {
     final ui = ref.watch(appControllerProvider);
     final activeAsync = ref.watch(activeWorkoutProvider);
     final historyAsync = ref.watch(historyProvider);
+    AppColors.of(context);
 
     return SafeArea(
       child: activeAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator(color: AppColors.accent)),
+        loading: () =>
+            Center(child: CircularProgressIndicator(color: AppColors.accent)),
         error: (e, _) => Center(child: Text('Ошибка: $e')),
         data: (active) {
-          if (ui.viewingPastId != null && active == null) {
+          if (ui.viewingPastId != null) {
             return historyAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator(color: AppColors.accent)),
+              loading: () => Center(
+                child: CircularProgressIndicator(color: AppColors.accent),
+              ),
               error: (e, _) => Center(child: Text('$e')),
               data: (history) {
-                final past = history.where((h) => h.id == ui.viewingPastId).firstOrNull;
+                final past = history
+                    .where((h) => h.id == ui.viewingPastId)
+                    .firstOrNull;
                 if (past == null) {
                   return const Center(child: Text('Тренировка не найдена'));
                 }
@@ -39,119 +47,233 @@ class WorkoutScreen extends ConsumerWidget {
             );
           }
 
-          if (active == null) {
-            return historyAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator(color: AppColors.accent)),
-              error: (e, _) => Center(child: Text('$e')),
-              data: (history) => _EmptyWorkoutView(history: history),
-            );
+          if (ui.loggingActive && active != null) {
+            return _ActiveWorkoutView(session: active);
           }
 
-          return _ActiveWorkoutView(session: active);
+          return historyAsync.when(
+            loading: () => Center(
+              child: CircularProgressIndicator(color: AppColors.accent),
+            ),
+            error: (e, _) => Center(child: Text('$e')),
+            data: (history) =>
+                _WorkoutHomeView(active: active, history: history),
+          );
         },
       ),
     );
   }
 }
 
-class _EmptyWorkoutView extends ConsumerWidget {
-  const _EmptyWorkoutView({required this.history});
+class _WorkoutHomeView extends ConsumerWidget {
+  const _WorkoutHomeView({required this.active, required this.history});
+
+  final WorkoutSession? active;
+  final List<WorkoutSession> history;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ui = ref.watch(appControllerProvider);
+    final section = ui.workoutHomeSection;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const PageTitle('Тренировка', fontSize: 24),
+              const SizedBox(height: 4),
+              Text(
+                section == WorkoutHomeSection.stats ? 'Статистика' : 'История',
+                style: TextStyle(color: AppColors.muted, fontSize: 13),
+              ),
+              if (section != WorkoutHomeSection.stats && active != null) ...[
+                const SizedBox(height: 12),
+                _ActiveWorkoutCard(session: active!),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: section == WorkoutHomeSection.stats
+              ? const StatsScreen(embedded: true)
+              : _HistoryList(history: history),
+        ),
+      ],
+    );
+  }
+}
+
+class _ActiveWorkoutCard extends ConsumerWidget {
+  const _ActiveWorkoutCard({required this.session});
+
+  final WorkoutSession session;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final setCount = session.exercises.fold(0, (s, e) => s + e.sets.length);
+    return Material(
+      color: AppColors.surface,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () =>
+            ref.read(appControllerProvider.notifier).openActiveWorkout(),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.accent.withValues(alpha: 0.45)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'АКТИВНАЯ',
+                      style: monoStyle(
+                        fontSize: 10,
+                        letterSpacing: 0.6,
+                        color: AppColors.accent,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      session.name,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 16,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${session.exercises.length} упр. · $setCount подх.',
+                      style: TextStyle(color: AppColors.muted, fontSize: 13),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right, color: AppColors.muted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HistoryList extends ConsumerWidget {
+  const _HistoryList({required this.history});
 
   final List<WorkoutSession> history;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final recent = [...history]
-      ..sort((a, b) => (b.finishedAt ?? b.startedAt).compareTo(a.finishedAt ?? a.startedAt));
-    final top = recent.take(8).toList();
+      ..sort(
+        (a, b) => (b.finishedAt ?? b.startedAt).compareTo(
+          a.finishedAt ?? a.startedAt,
+        ),
+      );
     final fmt = DateFormat('d MMM, HH:mm', 'ru');
 
-    return ListView(
+    if (recent.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 32, 16, 24),
+        child: Text(
+          'Пока нет завершённых тренировок. Запустите шаблон или пустую сессию.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: AppColors.muted),
+        ),
+      );
+    }
+
+    return ListView.builder(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-      children: [
-        const PageTitle('Тренировка', fontSize: 24),
-        if (top.isEmpty)
-          const Padding(
-            padding: EdgeInsets.only(top: 48),
-            child: Text(
-              'Нет активной тренировки. Запустите шаблон или пустую сессию.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: AppColors.muted),
+      itemCount: recent.length,
+      itemBuilder: (context, index) {
+        final h = recent[index];
+        final setCount = h.exercises.fold(0, (s, e) => s + e.sets.length);
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Dismissible(
+            key: ValueKey('hist-${h.id}'),
+            direction: DismissDirection.endToStart,
+            confirmDismiss: (_) => confirmDialog(
+              context,
+              title: 'Удалить тренировку?',
+              message:
+                  '«${h.name}» будет удалена из истории. Это нельзя отменить.',
+              confirmLabel: 'Удалить',
+              destructive: true,
             ),
-          )
-        else ...[
-          const SectionLabel('Прошлые тренировки'),
-          ...top.map((h) {
-            final setCount = h.exercises.fold(0, (s, e) => s + e.sets.length);
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Dismissible(
-                key: ValueKey('hist-${h.id}'),
-                direction: DismissDirection.endToStart,
-                confirmDismiss: (_) => confirmDialog(
-                  context,
-                  title: 'Удалить тренировку?',
-                  message: '«${h.name}» будет удалена из истории. Это нельзя отменить.',
-                  confirmLabel: 'Удалить',
-                  destructive: true,
-                ),
-                background: Container(
-                  alignment: Alignment.centerRight,
-                  padding: const EdgeInsets.only(right: 16),
+            background: Container(
+              alignment: Alignment.centerRight,
+              padding: const EdgeInsets.only(right: 16),
+              decoration: BoxDecoration(
+                color: AppColors.danger.withValues(alpha: 0.2),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Icon(Icons.delete, color: AppColors.danger),
+            ),
+            onDismissed: (_) async {
+              await ref
+                  .read(appControllerProvider.notifier)
+                  .deleteWorkout(h.id);
+              if (context.mounted) showAppToast(context, 'Тренировка удалена');
+            },
+            child: Material(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(14),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () => ref
+                    .read(appControllerProvider.notifier)
+                    .openPastWorkout(h.id),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: AppColors.danger.withValues(alpha: 0.2),
                     borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppColors.border),
                   ),
-                  child: const Icon(Icons.delete, color: AppColors.danger),
-                ),
-                onDismissed: (_) async {
-                  await ref.read(appControllerProvider.notifier).deleteWorkout(h.id);
-                  if (context.mounted) showAppToast(context, 'Тренировка удалена');
-                },
-                child: Material(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(14),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: () => ref.read(appControllerProvider.notifier).openPastWorkout(h.id),
-                    child: Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
                         children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  h.name,
-                                  style: const TextStyle(fontWeight: FontWeight.w700),
-                                ),
+                          Expanded(
+                            child: Text(
+                              h.name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
                               ),
-                              Text(
-                                '${NumberFormat.decimalPattern('ru').format(h.tonnage.round())} кг',
-                                style: monoStyle(fontWeight: FontWeight.w600),
-                              ),
-                            ],
+                            ),
                           ),
-                          const SizedBox(height: 4),
                           Text(
-                            '${fmt.format(h.finishedAt!)} · ${h.exercises.length} упр. · $setCount подх.',
-                            style: const TextStyle(color: AppColors.muted, fontSize: 13),
+                            '${NumberFormat.decimalPattern('ru').format(h.tonnage.round())} кг',
+                            style: monoStyle(fontWeight: FontWeight.w600),
                           ),
                         ],
                       ),
-                    ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${fmt.format(h.finishedAt!)} · ${h.exercises.length} упр. · $setCount подх.',
+                        style: TextStyle(color: AppColors.muted, fontSize: 13),
+                      ),
+                    ],
                   ),
                 ),
               ),
-            );
-          }),
-        ],
-      ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -194,7 +316,7 @@ class _PastWorkoutViewState extends ConsumerState<_PastWorkoutView> {
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
                 child: const Text(
-                  '← К списку',
+                  '← Назад',
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
                 ),
               ),
@@ -205,13 +327,19 @@ class _PastWorkoutViewState extends ConsumerState<_PastWorkoutView> {
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppColors.accent,
                   backgroundColor: AppColors.accentSoft,
-                  side: const BorderSide(color: AppColors.border),
+                  side: BorderSide(color: AppColors.border),
                   minimumSize: const Size(0, 48),
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 12,
+                  ),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(AppColors.radius),
                   ),
-                  textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
+                  textStyle: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
                 child: const Text('Готово'),
               )
@@ -224,7 +352,7 @@ class _PastWorkoutViewState extends ConsumerState<_PastWorkoutView> {
                   minimumSize: const Size(48, 48),
                   tapTargetSize: MaterialTapTargetSize.padded,
                 ),
-                icon: const Icon(Icons.edit_outlined, color: AppColors.muted),
+                icon: Icon(Icons.edit_outlined, color: AppColors.muted),
               ),
             const SizedBox(width: 12),
             IconButton(
@@ -235,7 +363,7 @@ class _PastWorkoutViewState extends ConsumerState<_PastWorkoutView> {
                 minimumSize: const Size(48, 48),
                 tapTargetSize: MaterialTapTargetSize.padded,
               ),
-              icon: const Icon(Icons.delete_outline, color: AppColors.danger),
+              icon: Icon(Icons.delete_outline, color: AppColors.danger),
             ),
           ],
         ),
@@ -265,7 +393,7 @@ class _PastWorkoutViewState extends ConsumerState<_PastWorkoutView> {
             ),
             child: Text(
               'Завершена · ${fmt.format(past.finishedAt!)}',
-              style: const TextStyle(color: AppColors.accent, fontSize: 13),
+              style: TextStyle(color: AppColors.accent, fontSize: 13),
             ),
           ),
         ),
@@ -290,31 +418,46 @@ class _PastWorkoutViewState extends ConsumerState<_PastWorkoutView> {
                 readonly: false,
                 pastSets: snap.data ?? const [],
                 selected: selected,
-                onSelect: () async {
-                  final pastSets =
-                      await ref.read(databaseProvider).lastPastSetsForExercise(ex.name);
-                  controller.setActiveExercise(
-                    ex.id,
-                    applyPrefill: true,
-                    past: pastSets,
-                    currentSetsLen: ex.sets.length,
-                  );
-                },
+                onSelect: () => controller.selectExercise(past, ex.id),
+                onDeleteExercise: past.exercises.length <= 1
+                    ? null
+                    : () async {
+                        final ok = await confirmDialog(
+                          context,
+                          title: 'Удалить упражнение?',
+                          message:
+                              '«${ex.name}» будет удалено из этой тренировки.',
+                          confirmLabel: 'Удалить',
+                          destructive: true,
+                        );
+                        if (!ok) return;
+                        await controller.deleteExercise(past, ex.id);
+                        if (context.mounted) {
+                          showAppToast(context, 'Упражнение удалено');
+                        }
+                      },
                 onToggleMultiplier: () async {
                   final next = ex.volumeMultiplier == 2 ? 1 : 2;
-                  await controller.setExerciseVolumeMultiplier(past, ex.id, next);
+                  await controller.setExerciseVolumeMultiplier(
+                    past,
+                    ex.id,
+                    next,
+                  );
                 },
                 onRename: () async {
-                  final name = await _promptWorkoutName(
+                  final name = await showExercisePickerSheet(
                     context,
                     initial: ex.name,
-                    title: 'Переименовать',
+                    title: 'Изменить упражнение',
                   );
                   if (name == null || name.trim().isEmpty) return;
                   await controller.renameExercise(past, ex.id, name);
                 },
                 onEditSet: (set) async {
-                  final updated = await showEditApproachSheet(context, approach: set);
+                  final updated = await showEditApproachSheet(
+                    context,
+                    approach: set,
+                  );
                   if (updated == null) return;
                   if (updated.legs.isEmpty) {
                     await controller.deleteSet(past, ex.id, set.id);
@@ -336,7 +479,7 @@ class _PastWorkoutViewState extends ConsumerState<_PastWorkoutView> {
           SecondaryButton(
             label: 'Добавить упражнение',
             onPressed: () async {
-              final name = await _promptWorkoutName(context);
+              final name = await showExercisePickerSheet(context);
               if (name == null || name.trim().isEmpty) return;
               await controller.addExercise(past, name);
             },
@@ -350,7 +493,7 @@ class _PastWorkoutViewState extends ConsumerState<_PastWorkoutView> {
             onPressed: () => _deletePast(context),
             style: OutlinedButton.styleFrom(
               foregroundColor: AppColors.danger,
-              side: const BorderSide(color: AppColors.danger),
+              side: BorderSide(color: AppColors.danger),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(AppColors.radius),
               ),
@@ -403,13 +546,32 @@ class _ActiveWorkoutView extends ConsumerWidget {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
             children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: controller.closeActiveWorkout,
+                  style: TextButton.styleFrom(
+                    alignment: Alignment.centerLeft,
+                    foregroundColor: AppColors.fg,
+                    minimumSize: const Size(0, 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text(
+                    '← Назад',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+                  ),
+                ),
+              ),
               PageTitle(session.name, fontSize: 24),
               const SizedBox(height: 12),
               _TonnageCard(tonnage: ton),
               const SizedBox(height: 12),
               ...session.exercises.map((ex) {
                 return FutureBuilder<List<Approach>>(
-                  future: ref.read(databaseProvider).lastPastSetsForExercise(ex.name),
+                  future: ref
+                      .read(databaseProvider)
+                      .lastPastSetsForExercise(ex.name),
                   builder: (context, snap) {
                     final selected = activeId == ex.id;
                     return _ExerciseCard(
@@ -417,42 +579,48 @@ class _ActiveWorkoutView extends ConsumerWidget {
                       readonly: false,
                       pastSets: snap.data ?? const [],
                       selected: selected,
-                      onSelect: () async {
-                        final past =
-                            await ref.read(databaseProvider).lastPastSetsForExercise(ex.name);
-                        controller.setActiveExercise(
-                          ex.id,
-                          applyPrefill: true,
-                          past: past,
-                          currentSetsLen: ex.sets.length,
-                        );
-                      },
+                      onSelect: () => controller.selectExercise(session, ex.id),
                       onToggleMultiplier: () async {
                         final next = ex.volumeMultiplier == 2 ? 1 : 2;
-                        await controller.setExerciseVolumeMultiplier(session, ex.id, next);
+                        await controller.setExerciseVolumeMultiplier(
+                          session,
+                          ex.id,
+                          next,
+                        );
                       },
                       onRename: () async {
-                        final name = await _promptWorkoutName(
+                        final name = await showExercisePickerSheet(
                           context,
                           initial: ex.name,
-                          title: 'Переименовать',
+                          title: 'Изменить упражнение',
                         );
                         if (name == null || name.trim().isEmpty) return;
                         await controller.renameExercise(session, ex.id, name);
                       },
                       onEditSet: (set) async {
-                        final updated = await showEditApproachSheet(context, approach: set);
+                        final updated = await showEditApproachSheet(
+                          context,
+                          approach: set,
+                        );
                         if (updated == null) return;
                         if (updated.legs.isEmpty) {
                           await controller.deleteSet(session, ex.id, set.id);
-                          if (context.mounted) showAppToast(context, 'Подход удалён');
+                          if (context.mounted) {
+                            showAppToast(context, 'Подход удалён');
+                          }
                           return;
                         }
-                        await controller.updateApproach(session, ex.id, updated);
+                        await controller.updateApproach(
+                          session,
+                          ex.id,
+                          updated,
+                        );
                       },
                       onDeleteSet: (setId) async {
                         await controller.deleteSet(session, ex.id, setId);
-                        if (context.mounted) showAppToast(context, 'Подход удалён');
+                        if (context.mounted) {
+                          showAppToast(context, 'Подход удалён');
+                        }
                       },
                     );
                   },
@@ -462,7 +630,7 @@ class _ActiveWorkoutView extends ConsumerWidget {
               SecondaryButton(
                 label: 'Добавить упражнение',
                 onPressed: () async {
-                  final name = await _promptWorkoutName(context);
+                  final name = await showExercisePickerSheet(context);
                   if (name == null || name.trim().isEmpty) return;
                   await controller.addExercise(session, name);
                 },
@@ -478,7 +646,9 @@ class _ActiveWorkoutView extends ConsumerWidget {
                   height: 64,
                   child: OutlinedButton(
                     onPressed: () async {
-                      final hasSets = session.exercises.any((e) => e.sets.isNotEmpty);
+                      final hasSets = session.exercises.any(
+                        (e) => e.sets.isNotEmpty,
+                      );
                       if (!hasSets) {
                         final ok = await confirmDialog(
                           context,
@@ -496,12 +666,21 @@ class _ActiveWorkoutView extends ConsumerWidget {
                     },
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppColors.danger,
-                      side: BorderSide(color: AppColors.danger.withValues(alpha: 0.32)),
-                      backgroundColor: Color.lerp(AppColors.surface, AppColors.danger, 0.16),
+                      side: BorderSide(
+                        color: AppColors.danger.withValues(alpha: 0.32),
+                      ),
+                      backgroundColor: Color.lerp(
+                        AppColors.surface,
+                        AppColors.danger,
+                        0.16,
+                      ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(AppColors.radiusLg),
                       ),
-                      textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                      textStyle: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                     child: const Text('Завершить тренировку'),
                   ),
@@ -514,7 +693,6 @@ class _ActiveWorkoutView extends ConsumerWidget {
       ],
     );
   }
-
 }
 
 Future<String?> _promptWorkoutName(
@@ -533,7 +711,10 @@ Future<String?> _promptWorkoutName(
         decoration: const InputDecoration(hintText: 'Например, Жим лёжа'),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Отмена'),
+        ),
         TextButton(
           onPressed: () => Navigator.pop(ctx, ctrl.text),
           child: const Text('Готово'),
@@ -599,6 +780,7 @@ class _ExerciseCard extends StatelessWidget {
     this.onToggleMultiplier,
     this.onEditSet,
     this.onDeleteSet,
+    this.onDeleteExercise,
   });
 
   final WorkoutExercise exercise;
@@ -610,6 +792,7 @@ class _ExerciseCard extends StatelessWidget {
   final VoidCallback? onToggleMultiplier;
   final ValueChanged<Approach>? onEditSet;
   final ValueChanged<String>? onDeleteSet;
+  final VoidCallback? onDeleteExercise;
 
   @override
   Widget build(BuildContext context) {
@@ -648,7 +831,10 @@ class _ExerciseCard extends StatelessWidget {
                   Expanded(
                     child: Text(
                       exercise.name,
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 16,
+                      ),
                     ),
                   ),
                   if (!readonly && onToggleMultiplier != null) ...[
@@ -666,7 +852,22 @@ class _ExerciseCard extends StatelessWidget {
                       tooltip: 'Переименовать',
                       onPressed: onRename,
                       visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.edit_outlined, size: 18, color: AppColors.muted),
+                      icon: Icon(
+                        Icons.edit_outlined,
+                        size: 18,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  if (!readonly && onDeleteExercise != null)
+                    IconButton(
+                      tooltip: 'Удалить упражнение',
+                      onPressed: onDeleteExercise,
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(
+                        Icons.delete_outline,
+                        size: 18,
+                        color: AppColors.danger,
+                      ),
                     ),
                   Row(
                     children: List.generate(target.clamp(0, 12), (i) {
@@ -694,12 +895,12 @@ class _ExerciseCard extends StatelessWidget {
           if (selected || readonly)
             Container(
               width: double.infinity,
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 border: Border(top: BorderSide(color: AppColors.border)),
               ),
               padding: const EdgeInsets.fromLTRB(10, 8, 10, 12),
               child: maxLen == 0
-                  ? const Padding(
+                  ? Padding(
                       padding: EdgeInsets.all(8),
                       child: Text(
                         'Пока нет подходов.',
@@ -727,7 +928,10 @@ class _ExerciseCard extends StatelessWidget {
                               alignment: Alignment.centerRight,
                               padding: const EdgeInsets.only(right: 16),
                               color: AppColors.danger.withValues(alpha: 0.2),
-                              child: const Icon(Icons.delete, color: AppColors.danger),
+                              child: Icon(
+                                Icons.delete,
+                                color: AppColors.danger,
+                              ),
                             ),
                             onDismissed: (_) => onDeleteSet!(set.id),
                             child: row,
@@ -767,7 +971,9 @@ class _MultiplierChip extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: active ? AppColors.accent : AppColors.border),
+            border: Border.all(
+              color: active ? AppColors.accent : AppColors.border,
+            ),
           ),
           child: Text(
             '×2',
@@ -796,7 +1002,11 @@ class _MultiplierBadge extends StatelessWidget {
       ),
       child: Text(
         '×2',
-        style: monoStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.accent),
+        style: monoStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: AppColors.accent,
+        ),
       ),
     );
   }
@@ -827,7 +1037,9 @@ class _SetRow extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 4),
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
         decoration: BoxDecoration(
-          color: isNext ? AppColors.surface.withValues(alpha: 0.55) : Colors.transparent,
+          color: isNext
+              ? AppColors.surface.withValues(alpha: 0.55)
+              : Colors.transparent,
           borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
@@ -867,14 +1079,16 @@ class _SetRow extends StatelessWidget {
                       style: monoStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.accent.withValues(alpha: ghost ? 0.7 : 1),
+                        color: AppColors.accent.withValues(
+                          alpha: ghost ? 0.7 : 1,
+                        ),
                       ),
                     ),
                 ],
               ),
             ),
             if (onTap != null)
-              const Icon(Icons.chevron_right, size: 18, color: AppColors.muted),
+              Icon(Icons.chevron_right, size: 18, color: AppColors.muted),
           ],
         ),
       ),
@@ -896,7 +1110,6 @@ class _SetRow extends StatelessWidget {
     return w.toStringAsFixed(1);
   }
 }
-
 
 class _InputPanel extends ConsumerStatefulWidget {
   const _InputPanel({required this.session});
@@ -950,8 +1163,12 @@ class _InputPanelState extends ConsumerState<_InputPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final pending = ref.watch(appControllerProvider.select((s) => s.pendingLegType));
-    final activeExerciseId = ref.watch(appControllerProvider.select((s) => s.activeExerciseId));
+    final pending = ref.watch(
+      appControllerProvider.select((s) => s.pendingLegType),
+    );
+    final activeExerciseId = ref.watch(
+      appControllerProvider.select((s) => s.activeExerciseId),
+    );
     final controller = ref.read(appControllerProvider.notifier);
 
     ref.listen(appControllerProvider.select((s) => s.activeExerciseId), (_, _) {
@@ -961,10 +1178,13 @@ class _InputPanelState extends ConsumerState<_InputPanel> {
       _syncFromUi(force: true);
     });
     ref.listen(appControllerProvider.select((s) => (s.weight, s.reps)), (_, _) {
-      _syncFromUi();
+      _syncFromUi(force: true);
     });
 
-    final ex = widget.session.exercises.where((e) => e.id == activeExerciseId).firstOrNull ??
+    final ex =
+        widget.session.exercises
+            .where((e) => e.id == activeExerciseId)
+            .firstOrNull ??
         widget.session.exercises.firstOrNull;
     final hasApproach = ex != null && ex.sets.isNotEmpty;
     final setCount = ex?.sets.length ?? 0;
@@ -974,10 +1194,15 @@ class _InputPanelState extends ConsumerState<_InputPanel> {
     return Material(
       color: Color.lerp(AppColors.bg, AppColors.surface, 0.5),
       child: Container(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           border: Border(top: BorderSide(color: AppColors.border)),
         ),
-        padding: EdgeInsets.fromLTRB(14, 12, 14, 12 + MediaQuery.paddingOf(context).bottom * 0.15),
+        padding: EdgeInsets.fromLTRB(
+          14,
+          12,
+          14,
+          12 + MediaQuery.paddingOf(context).bottom * 0.15,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1026,7 +1251,8 @@ class _InputPanelState extends ConsumerState<_InputPanel> {
                 GuideShowcase(
                   guideKey: GuideKeys.logSet,
                   title: 'Записать подход',
-                  description: 'Введите вес и повторы, затем нажмите галочку — подход попадёт в лог.',
+                  description:
+                      'Введите вес и повторы, затем нажмите галочку — подход попадёт в лог.',
                   tooltipPosition: TooltipPosition.top,
                   child: SizedBox(
                     width: 56,
@@ -1037,13 +1263,20 @@ class _InputPanelState extends ConsumerState<_InputPanel> {
                         try {
                           await controller.logSet(widget.session);
                           _syncFromUi(force: true);
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (mounted) _syncFromUi(force: true);
+                          });
                         } on ArgumentError {
                           if (context.mounted) {
                             showAppToast(context, 'Проверьте вес и повторы');
                           }
                         } on StateError catch (e) {
-                          if (context.mounted && e.message == 'need_normal_first') {
-                            showAppToast(context, 'Сначала запишите обычный подход');
+                          if (context.mounted &&
+                              e.message == 'need_normal_first') {
+                            showAppToast(
+                              context,
+                              'Сначала запишите обычный подход',
+                            );
                           }
                         }
                       },
@@ -1077,7 +1310,8 @@ class _InputPanelState extends ConsumerState<_InputPanel> {
               child: GuideShowcase(
                 guideKey: GuideKeys.addExtra,
                 title: '+ к подходу',
-                description: 'Дроп, миорепы или читинг добавляются к последнему обычному подходу.',
+                description:
+                    'Дроп, миорепы или читинг добавляются к последнему обычному подходу.',
                 tooltipPosition: TooltipPosition.top,
                 child: Opacity(
                   opacity: hasApproach ? 1 : 0.35,
@@ -1097,7 +1331,9 @@ class _InputPanelState extends ConsumerState<_InputPanel> {
                           border: Border.all(
                             color: armed ? tint! : AppColors.border,
                           ),
-                          color: armed ? tint!.withValues(alpha: 0.22) : Colors.transparent,
+                          color: armed
+                              ? tint!.withValues(alpha: 0.22)
+                              : Colors.transparent,
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -1106,11 +1342,15 @@ class _InputPanelState extends ConsumerState<_InputPanel> {
                               !hasApproach
                                   ? '+ к подходу'
                                   : armed
-                                      ? pending.label
-                                      : '+ к подходу · $setCount',
+                                  ? pending.label
+                                  : '+ к подходу · $setCount',
                               style: TextStyle(
-                                color: hasApproach ? AppColors.fg : AppColors.muted,
-                                fontWeight: armed ? FontWeight.w700 : FontWeight.w600,
+                                color: hasApproach
+                                    ? AppColors.fg
+                                    : AppColors.muted,
+                                fontWeight: armed
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
                                 fontSize: 13,
                               ),
                             ),
@@ -1186,7 +1426,10 @@ class _ExtendMenu extends StatelessWidget {
                     const SizedBox(width: 10),
                     Text(
                       item.$2,
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ],
                 ),
@@ -1317,7 +1560,9 @@ class _EditApproachSheetState extends State<_EditApproachSheet> {
         _EditableLeg(
           id: AppDatabase.newId('leg'),
           weight: TextEditingController(text: base?.weight.text ?? '0'),
-          reps: TextEditingController(text: base?.reps.text.isNotEmpty == true ? base!.reps.text : '0'),
+          reps: TextEditingController(
+            text: base?.reps.text.isNotEmpty == true ? base!.reps.text : '0',
+          ),
           type: type,
           at: DateTime.now(),
         ),
@@ -1351,13 +1596,13 @@ class _EditApproachSheetState extends State<_EditApproachSheet> {
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 4),
-            const Text(
+            Text(
               'Измените вес, повторы или тип. Можно удалить часть или весь подход.',
               style: TextStyle(color: AppColors.muted, fontSize: 13),
             ),
             const SizedBox(height: 14),
             if (_legs.isEmpty)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.symmetric(vertical: 20),
                 child: Text(
                   'Нет частей подхода. Добавьте доп или сохраните, чтобы удалить.',
@@ -1368,7 +1613,9 @@ class _EditApproachSheetState extends State<_EditApproachSheet> {
               ...List.generate(_legs.length, (index) {
                 final leg = _legs[index];
                 return Padding(
-                  padding: EdgeInsets.only(bottom: index == _legs.length - 1 ? 0 : 10),
+                  padding: EdgeInsets.only(
+                    bottom: index == _legs.length - 1 ? 0 : 10,
+                  ),
                   child: Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
@@ -1405,7 +1652,10 @@ class _EditApproachSheetState extends State<_EditApproachSheet> {
                                   _legs.removeAt(index);
                                 });
                               },
-                              icon: const Icon(Icons.delete_outline, color: AppColors.danger),
+                              icon: Icon(
+                                Icons.delete_outline,
+                                color: AppColors.danger,
+                              ),
                             ),
                           ],
                         ),
@@ -1418,14 +1668,19 @@ class _EditApproachSheetState extends State<_EditApproachSheet> {
                             return ChoiceChip(
                               label: Text(type.label),
                               selected: selected,
-                              onSelected: (_) => setState(() => leg.type = type),
+                              onSelected: (_) =>
+                                  setState(() => leg.type = type),
                               selectedColor: color.withValues(alpha: 0.28),
                               labelStyle: TextStyle(
                                 color: selected ? color : AppColors.fg,
-                                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                                fontWeight: selected
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
                                 fontSize: 12,
                               ),
-                              side: BorderSide(color: selected ? color : AppColors.border),
+                              side: BorderSide(
+                                color: selected ? color : AppColors.border,
+                              ),
                               backgroundColor: AppColors.surface,
                               showCheckmark: false,
                             );
@@ -1460,9 +1715,12 @@ class _EditApproachSheetState extends State<_EditApproachSheet> {
                 context,
                 widget.approach.copyWith(legs: const []),
               ),
-              child: const Text(
+              child: Text(
                 'Удалить подход',
-                style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.w600),
+                style: TextStyle(
+                  color: AppColors.danger,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ],

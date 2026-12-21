@@ -4,23 +4,30 @@ import 'package:flutter/services.dart';
 import '../../theme/app_theme.dart';
 
 class PrimaryButton extends StatelessWidget {
-  const PrimaryButton({super.key, required this.label, required this.onPressed});
+  const PrimaryButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+  });
 
   final String label;
   final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     return SizedBox(
       width: double.infinity,
       height: 48,
       child: FilledButton(
         onPressed: onPressed,
         style: FilledButton.styleFrom(
-          backgroundColor: AppColors.accent,
-          foregroundColor: AppColors.accentOn,
-          disabledBackgroundColor: AppColors.accent.withValues(alpha: 0.4),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppColors.radius)),
+          backgroundColor: colors.accent,
+          foregroundColor: colors.accentOn,
+          disabledBackgroundColor: colors.accent.withValues(alpha: 0.4),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppColors.radius),
+          ),
           textStyle: const TextStyle(
             fontWeight: FontWeight.w600,
             fontSize: 16,
@@ -34,23 +41,30 @@ class PrimaryButton extends StatelessWidget {
 }
 
 class SecondaryButton extends StatelessWidget {
-  const SecondaryButton({super.key, required this.label, required this.onPressed});
+  const SecondaryButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+  });
 
   final String label;
   final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     return SizedBox(
       width: double.infinity,
       height: 48,
       child: OutlinedButton(
         onPressed: onPressed,
         style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.fg,
-          side: const BorderSide(color: AppColors.border),
-          backgroundColor: AppColors.surface,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppColors.radius)),
+          foregroundColor: colors.fg,
+          side: BorderSide(color: colors.border),
+          backgroundColor: colors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppColors.radius),
+          ),
           textStyle: const TextStyle(
             fontWeight: FontWeight.w600,
             fontSize: 16,
@@ -70,6 +84,7 @@ class SectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     return Padding(
       padding: const EdgeInsets.only(top: 18, bottom: 10),
       child: Text(
@@ -77,7 +92,7 @@ class SectionLabel extends StatelessWidget {
         style: monoStyle(
           fontSize: 11,
           letterSpacing: 0.8,
-          color: AppColors.muted,
+          color: colors.muted,
           fontWeight: FontWeight.w500,
         ),
       ),
@@ -93,13 +108,14 @@ class PageTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     return Text(
       text,
       style: TextStyle(
         fontSize: fontSize,
         fontWeight: FontWeight.w700,
         letterSpacing: -0.03 * fontSize,
-        color: AppColors.fg,
+        color: colors.fg,
         height: 1.15,
       ),
     );
@@ -118,6 +134,7 @@ void showAppToast(BuildContext context, String message) {
   late OverlayEntry entry;
   entry = OverlayEntry(
     builder: (ctx) {
+      final colors = AppColors.of(ctx);
       final bottom = MediaQuery.paddingOf(ctx).bottom + 96;
       return Positioned(
         left: 16,
@@ -129,9 +146,9 @@ void showAppToast(BuildContext context, String message) {
               color: Colors.transparent,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: AppColors.surface,
+                  color: colors.surface,
                   borderRadius: BorderRadius.circular(AppColors.radius),
-                  border: Border.all(color: AppColors.border),
+                  border: Border.all(color: colors.border),
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black.withValues(alpha: 0.35),
@@ -141,12 +158,15 @@ void showAppToast(BuildContext context, String message) {
                   ],
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
                   child: Text(
                     message,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: AppColors.fg,
+                    style: TextStyle(
+                      color: colors.fg,
                       fontSize: 13,
                       fontWeight: FontWeight.w500,
                     ),
@@ -181,10 +201,11 @@ Future<bool> confirmDialog(
   final result = await showDialog<bool>(
     context: context,
     builder: (ctx) {
-      final confirmBg = destructive ? AppColors.danger : AppColors.accent;
-      final confirmFg = destructive ? Colors.white : AppColors.accentOn;
+      final colors = AppColors.of(ctx);
+      final confirmBg = destructive ? colors.danger : colors.accent;
+      final confirmFg = destructive ? Colors.white : colors.accentOn;
       return AlertDialog(
-        backgroundColor: AppColors.surface,
+        backgroundColor: colors.surface,
         title: Text(title),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -216,9 +237,9 @@ Future<bool> confirmDialog(
               child: OutlinedButton(
                 onPressed: () => Navigator.pop(ctx, false),
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.fg,
-                  side: const BorderSide(color: AppColors.border),
-                  backgroundColor: AppColors.bg,
+                  foregroundColor: colors.fg,
+                  side: BorderSide(color: colors.border),
+                  backgroundColor: colors.bg,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(AppColors.radius),
                   ),
@@ -261,9 +282,10 @@ class NumericField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     assert(controller != null || value != null, 'Provide controller or value');
-    final color = tint ?? AppColors.fg;
-    final border = tint ?? AppColors.border;
-    final fill = tint != null ? tint!.withValues(alpha: 0.14) : AppColors.bg;
+    final colors = AppColors.of(context);
+    final color = tint ?? colors.fg;
+    final border = tint ?? colors.border;
+    final fill = tint != null ? tint!.withValues(alpha: 0.14) : colors.bg;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -273,7 +295,7 @@ class NumericField extends StatelessWidget {
           style: monoStyle(
             fontSize: 11,
             letterSpacing: 0.4,
-            color: tint ?? AppColors.muted,
+            color: tint ?? colors.muted,
             fontWeight: FontWeight.w500,
           ),
         ),
@@ -305,7 +327,10 @@ class NumericField extends StatelessWidget {
               isDense: true,
               filled: true,
               fillColor: fill,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 12,
+              ),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(AppColors.radius),
                 borderSide: BorderSide(color: border),

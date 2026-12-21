@@ -1,22 +1,14 @@
-import 'dart:convert';
-import 'dart:io';
-
-import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../../domain/models.dart';
 import '../../providers/app_providers.dart';
 import '../../theme/app_theme.dart';
 import '../guide/user_guide.dart';
+import '../settings/settings_screen.dart';
 import '../widgets/common.dart';
 import 'template_editor_sheet.dart';
-
 
 class TemplatesScreen extends ConsumerWidget {
   const TemplatesScreen({super.key});
@@ -24,10 +16,12 @@ class TemplatesScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final templatesAsync = ref.watch(templatesProvider);
+    AppColors.of(context);
 
     return SafeArea(
       child: templatesAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator(color: AppColors.accent)),
+        loading: () =>
+            Center(child: CircularProgressIndicator(color: AppColors.accent)),
         error: (e, _) => Center(child: Text('Ошибка: $e')),
         data: (templates) {
           return ListView(
@@ -38,14 +32,18 @@ class TemplatesScreen extends ConsumerWidget {
                 children: [
                   const Expanded(child: PageTitle('Lift Log')),
                   IconButton(
-                    tooltip: 'Гайд',
-                    onPressed: () => startScenarioGuide(context, ref),
-                    icon: const Icon(Icons.help_outline, color: AppColors.muted),
-                  ),
-                  IconButton(
-                    tooltip: 'Удалить все данные',
-                    onPressed: () => _clearData(context, ref),
-                    icon: const Icon(Icons.delete_outline, color: AppColors.muted),
+                    tooltip: 'Настройки',
+                    onPressed: () async {
+                      final openGuide = await Navigator.of(context).push<bool>(
+                        MaterialPageRoute<bool>(
+                          builder: (_) => const SettingsScreen(),
+                        ),
+                      );
+                      if (openGuide == true && context.mounted) {
+                        await startScenarioGuide(context, ref);
+                      }
+                    },
+                    icon: Icon(Icons.settings_outlined, color: AppColors.muted),
                   ),
                 ],
               ),
@@ -59,19 +57,9 @@ class TemplatesScreen extends ConsumerWidget {
                 label: 'Создать шаблон',
                 onPressed: () => showTemplateEditor(context, ref),
               ),
-              const SectionLabel('Данные'),
-              SecondaryButton(
-                label: 'Скачать резервную копию',
-                onPressed: () => _exportBackup(context, ref),
-              ),
-              const SizedBox(height: 10),
-              SecondaryButton(
-                label: 'Импорт из файла',
-                onPressed: () => _importBackup(context, ref),
-              ),
               const SectionLabel('Шаблоны'),
               if (templates.isEmpty)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.only(top: 24),
                   child: Text(
                     'Пока нет шаблонов. Создайте первый или начните пустую тренировку.',
@@ -80,8 +68,10 @@ class TemplatesScreen extends ConsumerWidget {
                   ),
                 ),
               ...templates.map((tpl) {
-                final names =
-                    tpl.exercises.map((e) => e.name).where((n) => n.isNotEmpty).toList();
+                final names = tpl.exercises
+                    .map((e) => e.name)
+                    .where((n) => n.isNotEmpty)
+                    .toList();
                 final sub =
                     '${tpl.exercises.length} упр. · ${tpl.targetSetsSum} подх. · ${names.take(2).join(', ')}${names.length > 2 ? '…' : ''}';
                 Widget card = _TemplateCard(
@@ -90,7 +80,8 @@ class TemplatesScreen extends ConsumerWidget {
                   onPlay: () => _start(context, ref, tpl.id),
                   onLongPress: () => _openActions(context, ref, tpl),
                 );
-                if (tpl.id == kGuideDemoTemplateId || tpl.name == kGuideDemoTemplateName) {
+                if (tpl.id == kGuideDemoTemplateId ||
+                    tpl.name == kGuideDemoTemplateName) {
                   card = GuideShowcase(
                     guideKey: GuideKeys.demoTemplatePlay,
                     title: 'Старт из шаблона',
@@ -111,91 +102,11 @@ class TemplatesScreen extends ConsumerWidget {
     );
   }
 
-  Future<void> _clearData(BuildContext context, WidgetRef ref) async {
-    final ok = await confirmDialog(
-      context,
-      title: 'Удалить все данные?',
-      message:
-          'Будут удалены шаблоны, история и активная тренировка. Это действие нельзя отменить.',
-      confirmLabel: 'Удалить',
-      destructive: true,
-    );
-    if (!ok) return;
-    await ref.read(appControllerProvider.notifier).clearAllData();
-    if (context.mounted) showAppToast(context, 'Все данные удалены');
-  }
-
-  Future<void> _exportBackup(BuildContext context, WidgetRef ref) async {
-    try {
-      final json = await ref.read(appControllerProvider.notifier).exportBackupJson();
-      final stamp = DateFormat('yyyy-MM-dd_HHmm').format(DateTime.now());
-      final fileName = 'lift_log_backup_$stamp.json';
-      final bytes = Uint8List.fromList(utf8.encode(json));
-
-      final useShare = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
-      if (useShare) {
-        final dir = await getTemporaryDirectory();
-        final file = File('${dir.path}/$fileName');
-        await file.writeAsBytes(bytes, flush: true);
-        final result = await SharePlus.instance.share(
-          ShareParams(
-            files: [XFile(file.path, mimeType: 'application/json')],
-            subject: 'Lift Log — резервная копия',
-            text: 'Резервная копия Lift Log',
-          ),
-        );
-        if (!context.mounted) return;
-        if (result.status == ShareResultStatus.dismissed) return;
-        showAppToast(context, 'Копия готова к сохранению');
-        return;
-      }
-
-      final savedUri = await FilePicker.saveFile(
-        dialogTitle: 'Сохранить резервную копию',
-        fileName: fileName,
-        type: FileType.custom,
-        allowedExtensions: const ['json'],
-        bytes: bytes,
-        mimeType: 'application/json',
-      );
-      if (!context.mounted) return;
-      if (savedUri == null) return;
-      showAppToast(context, 'Резервная копия сохранена');
-    } catch (_) {
-      if (context.mounted) showAppToast(context, 'Не удалось сохранить копию');
-    }
-  }
-
-  Future<void> _importBackup(BuildContext context, WidgetRef ref) async {
-    final ok = await confirmDialog(
-      context,
-      title: 'Импортировать данные?',
-      message:
-          'Текущие шаблоны, история и активная тренировка будут заменены данными из файла.',
-      confirmLabel: 'Импортировать',
-      destructive: true,
-    );
-    if (!ok) return;
-
-    try {
-      final picked = await FilePicker.pickFiles(
-        dialogTitle: 'Выберите резервную копию',
-        type: FileType.custom,
-        allowedExtensions: const ['json'],
-      );
-      if (picked.isEmpty) return;
-
-      final raw = utf8.decode(await picked.first.readAsBytes());
-      await ref.read(appControllerProvider.notifier).importBackupJson(raw);
-      if (context.mounted) showAppToast(context, 'Данные импортированы');
-    } on FormatException catch (e) {
-      if (context.mounted) showAppToast(context, e.message);
-    } catch (_) {
-      if (context.mounted) showAppToast(context, 'Не удалось импортировать файл');
-    }
-  }
-
-  Future<void> _start(BuildContext context, WidgetRef ref, String? templateId) async {
+  Future<void> _start(
+    BuildContext context,
+    WidgetRef ref,
+    String? templateId,
+  ) async {
     final controller = ref.read(appControllerProvider.notifier);
     try {
       await controller.startWorkout(templateId: templateId);
@@ -218,7 +129,11 @@ class TemplatesScreen extends ConsumerWidget {
     }
   }
 
-  Future<void> _openActions(BuildContext context, WidgetRef ref, WorkoutTemplate tpl) async {
+  Future<void> _openActions(
+    BuildContext context,
+    WidgetRef ref,
+    WorkoutTemplate tpl,
+  ) async {
     HapticFeedback.mediumImpact();
     final action = await showModalBottomSheet<String>(
       context: context,
@@ -250,21 +165,30 @@ class TemplatesScreen extends ConsumerWidget {
                               ),
                             ),
                             const SizedBox(height: 2),
-                            const Text(
+                            Text(
                               'Действия с шаблоном',
-                              style: TextStyle(color: AppColors.muted, fontSize: 13),
+                              style: TextStyle(
+                                color: AppColors.muted,
+                                fontSize: 13,
+                              ),
                             ),
                           ],
                         ),
                       ),
-                      const Divider(height: 1, color: AppColors.border),
+                      Divider(height: 1, color: AppColors.border),
                       _ActionBtn(
                         label: 'Начать тренировку',
                         color: AppColors.accent,
                         onTap: () => Navigator.pop(ctx, 'start'),
                       ),
-                      _ActionBtn(label: 'Изменить', onTap: () => Navigator.pop(ctx, 'edit')),
-                      _ActionBtn(label: 'Копировать', onTap: () => Navigator.pop(ctx, 'copy')),
+                      _ActionBtn(
+                        label: 'Изменить',
+                        onTap: () => Navigator.pop(ctx, 'edit'),
+                      ),
+                      _ActionBtn(
+                        label: 'Копировать',
+                        onTap: () => Navigator.pop(ctx, 'copy'),
+                      ),
                       _ActionBtn(
                         label: 'Удалить',
                         color: AppColors.danger,
@@ -333,6 +257,7 @@ class _TemplateCardState extends State<_TemplateCard> {
 
   @override
   Widget build(BuildContext context) {
+    AppColors.of(context);
     return AnimatedScale(
       scale: _holding ? 0.97 : 1,
       duration: const Duration(milliseconds: 180),
@@ -374,7 +299,7 @@ class _TemplateCardState extends State<_TemplateCard> {
                       const SizedBox(height: 2),
                       Text(
                         widget.subtitle,
-                        style: const TextStyle(color: AppColors.muted, fontSize: 13),
+                        style: TextStyle(color: AppColors.muted, fontSize: 13),
                       ),
                     ],
                   ),
@@ -386,7 +311,7 @@ class _TemplateCardState extends State<_TemplateCard> {
                   child: InkWell(
                     customBorder: const CircleBorder(),
                     onTap: widget.onPlay,
-                    child: const SizedBox(
+                    child: SizedBox(
                       width: 48,
                       height: 48,
                       child: Icon(

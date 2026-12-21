@@ -56,7 +56,8 @@ class _TemplateEditorBody extends ConsumerStatefulWidget {
   final WorkoutTemplate? existing;
 
   @override
-  ConsumerState<_TemplateEditorBody> createState() => _TemplateEditorBodyState();
+  ConsumerState<_TemplateEditorBody> createState() =>
+      _TemplateEditorBodyState();
 }
 
 class _TemplateEditorBodyState extends ConsumerState<_TemplateEditorBody> {
@@ -78,14 +79,22 @@ class _TemplateEditorBodyState extends ConsumerState<_TemplateEditorBody> {
     _nameCtrl = TextEditingController(text: existing?.name ?? '');
     final initial = existing != null
         ? existing.exercises
-            .map((e) => TemplateExercise(
+              .map(
+                (e) => TemplateExercise(
                   id: AppDatabase.newId('tex'),
                   name: e.name,
                   targetSets: e.targetSets,
                   volumeMultiplier: e.volumeMultiplier,
-                ))
-            .toList()
-        : [TemplateExercise(id: AppDatabase.newId('tex'), name: '', targetSets: 4)];
+                ),
+              )
+              .toList()
+        : [
+            TemplateExercise(
+              id: AppDatabase.newId('tex'),
+              name: '',
+              targetSets: 4,
+            ),
+          ];
     _exercises = initial;
     for (final ex in _exercises) {
       _nameCtrls[ex.id] = TextEditingController(text: ex.name);
@@ -94,7 +103,10 @@ class _TemplateEditorBodyState extends ConsumerState<_TemplateEditorBody> {
   }
 
   TextEditingController _ctrlFor(TemplateExercise ex) {
-    return _nameCtrls.putIfAbsent(ex.id, () => TextEditingController(text: ex.name));
+    return _nameCtrls.putIfAbsent(
+      ex.id,
+      () => TextEditingController(text: ex.name),
+    );
   }
 
   FocusNode _focusFor(String id) {
@@ -132,7 +144,9 @@ class _TemplateEditorBodyState extends ConsumerState<_TemplateEditorBody> {
   Future<void> _addExercise() async {
     final now = DateTime.now();
     if (_addingLocked) return;
-    if (_lastAddAt != null && now.difference(_lastAddAt!) < _addCooldown) return;
+    if (_lastAddAt != null && now.difference(_lastAddAt!) < _addCooldown) {
+      return;
+    }
 
     _addingLocked = true;
     _lastAddAt = now;
@@ -188,12 +202,15 @@ class _TemplateEditorBodyState extends ConsumerState<_TemplateEditorBody> {
               Expanded(
                 child: Text(
                   isEdit ? 'Изменить шаблон' : 'Новый шаблон',
-                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
               IconButton(
                 onPressed: () => Navigator.pop(context),
-                icon: const Icon(Icons.close, color: AppColors.muted),
+                icon: Icon(Icons.close, color: AppColors.muted),
               ),
             ],
           ),
@@ -210,7 +227,7 @@ class _TemplateEditorBodyState extends ConsumerState<_TemplateEditorBody> {
             ),
           ),
         ),
-        const Padding(
+        Padding(
           padding: EdgeInsets.fromLTRB(16, 14, 16, 8),
           child: Text('Упражнения', style: TextStyle(color: AppColors.muted)),
         ),
@@ -265,11 +282,15 @@ class _TemplateEditorBodyState extends ConsumerState<_TemplateEditorBody> {
                                 ),
                                 border: OutlineInputBorder(
                                   borderRadius: BorderRadius.circular(10),
-                                  borderSide: const BorderSide(color: AppColors.border),
+                                  borderSide: BorderSide(
+                                    color: AppColors.border,
+                                  ),
                                 ),
                                 enabledBorder: OutlineInputBorder(
                                   borderRadius: BorderRadius.circular(10),
-                                  borderSide: const BorderSide(color: AppColors.border),
+                                  borderSide: BorderSide(
+                                    color: AppColors.border,
+                                  ),
                                 ),
                               ),
                             ),
@@ -293,16 +314,24 @@ class _TemplateEditorBodyState extends ConsumerState<_TemplateEditorBody> {
                                   setState(() {
                                     final cur = _exercises[index];
                                     _exercises[index] = cur.copyWith(
-                                      targetSets: (cur.targetSets - 1).clamp(1, 20),
+                                      targetSets: (cur.targetSets - 1).clamp(
+                                        1,
+                                        20,
+                                      ),
                                     );
                                   });
                                 },
                               ),
                               Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 8),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
                                 child: Text(
                                   '${ex.targetSets}',
-                                  style: monoStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                                  style: monoStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                               ),
                               _StepBtn(
@@ -312,7 +341,10 @@ class _TemplateEditorBodyState extends ConsumerState<_TemplateEditorBody> {
                                   setState(() {
                                     final cur = _exercises[index];
                                     _exercises[index] = cur.copyWith(
-                                      targetSets: (cur.targetSets + 1).clamp(1, 20),
+                                      targetSets: (cur.targetSets + 1).clamp(
+                                        1,
+                                        20,
+                                      ),
                                     );
                                   });
                                 },
@@ -325,7 +357,8 @@ class _TemplateEditorBodyState extends ConsumerState<_TemplateEditorBody> {
                                   setState(() {
                                     final cur = _exercises[index];
                                     _exercises[index] = cur.copyWith(
-                                      volumeMultiplier: cur.volumeMultiplier == 2 ? 1 : 2,
+                                      volumeMultiplier:
+                                          cur.volumeMultiplier == 2 ? 1 : 2,
                                     );
                                   });
                                 },
@@ -343,7 +376,11 @@ class _TemplateEditorBodyState extends ConsumerState<_TemplateEditorBody> {
                           _disposeEx(removed.id);
                         });
                       },
-                      icon: const Icon(Icons.close, size: 20, color: AppColors.danger),
+                      icon: Icon(
+                        Icons.close,
+                        size: 20,
+                        color: AppColors.danger,
+                      ),
                     ),
                     ReorderableDragStartListener(
                       index: index,
@@ -356,7 +393,10 @@ class _TemplateEditorBodyState extends ConsumerState<_TemplateEditorBody> {
                           border: Border.all(color: AppColors.border),
                           color: AppColors.surface,
                         ),
-                        child: const Icon(Icons.drag_indicator, color: AppColors.muted),
+                        child: Icon(
+                          Icons.drag_indicator,
+                          color: AppColors.muted,
+                        ),
                       ),
                     ),
                   ],
@@ -379,7 +419,7 @@ class _TemplateEditorBodyState extends ConsumerState<_TemplateEditorBody> {
                     color: AppColors.border,
                     radius: 14,
                   ),
-                  child: const SizedBox(
+                  child: SizedBox(
                     height: 48,
                     width: double.infinity,
                     child: Center(
@@ -443,7 +483,10 @@ class _TemplateEditorBodyState extends ConsumerState<_TemplateEditorBody> {
     );
     await ref.read(appControllerProvider.notifier).saveTemplate(tpl);
     if (!mounted) return;
-    showAppToast(context, widget.existing != null ? 'Шаблон обновлён' : 'Шаблон сохранён');
+    showAppToast(
+      context,
+      widget.existing != null ? 'Шаблон обновлён' : 'Шаблон сохранён',
+    );
     Navigator.pop(context);
   }
 }
@@ -468,7 +511,9 @@ class _VolumeMultiplierToggle extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: active ? AppColors.accent : AppColors.border),
+              border: Border.all(
+                color: active ? AppColors.accent : AppColors.border,
+              ),
             ),
             child: Text(
               '×2',
@@ -543,7 +588,10 @@ class _DashedBorderPainter extends CustomPainter {
       while (distance < metric.length) {
         final len = dashArray[index % dashArray.length];
         if (draw) {
-          dest.addPath(metric.extractPath(distance, distance + len), Offset.zero);
+          dest.addPath(
+            metric.extractPath(distance, distance + len),
+            Offset.zero,
+          );
         }
         distance += len;
         draw = !draw;

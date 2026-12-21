@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/database.dart';
 import '../domain/calc.dart';
+import '../domain/diet.dart';
 import '../domain/models.dart';
+import '../domain/prefill.dart';
 
 final templatesProvider = StreamProvider<List<WorkoutTemplate>>((ref) {
   return ref.watch(databaseProvider).watchTemplates();
@@ -26,8 +28,37 @@ final exerciseNamesProvider = FutureProvider<List<String>>((ref) async {
   return ref.watch(databaseProvider).allExerciseNames();
 });
 
+final dishesProvider = StreamProvider<List<Dish>>((ref) {
+  return ref.watch(databaseProvider).watchDishes();
+});
+
+final foodEntriesProvider = StreamProvider<List<FoodEntry>>((ref) {
+  return ref.watch(databaseProvider).watchFoodEntries();
+});
+
+final bodyWeightsProvider = StreamProvider<List<BodyWeight>>((ref) {
+  return ref.watch(databaseProvider).watchBodyWeights();
+});
+
+final dietSettingsProvider = StreamProvider<DietSettings>((ref) {
+  return ref.watch(databaseProvider).watchDietSettings();
+});
+
+final themeLightProvider = FutureProvider<bool>((ref) async {
+  final v = await ref
+      .watch(databaseProvider)
+      .getMeta(AppDatabase.kThemeLightMetaKey);
+  return v == '1';
+});
+
 /// Top-level stats slider: workouts (tonnage) vs exercises (working weight).
 enum StatsSection { workouts, exercises }
+
+enum WorkoutHomeSection { history, stats }
+
+const kTabTemplates = 0;
+const kTabWorkout = 1;
+const kTabDiet = 2;
 
 const kActiveUiDraftMetaKey = 'active_ui_draft';
 const kGuideSeenMetaKey = 'guide_seen';
@@ -39,6 +70,9 @@ class UiSession {
     this.pendingLegType = SetType.normal,
     this.savedReps,
     this.viewingPastId,
+    this.loggingActive = false,
+    this.workoutHomeSection = WorkoutHomeSection.history,
+    this.dietMode = DietMode.week,
     this.statsSection = StatsSection.workouts,
     this.statsWorkoutCard = 0,
     this.statsExerciseCard = 0,
@@ -48,6 +82,7 @@ class UiSession {
     this.reps = 8,
     this.exerciseDrafts = const {},
     this.resumeBannerShown = false,
+    this.lightTheme = false,
   });
 
   final int tabIndex;
@@ -55,16 +90,21 @@ class UiSession {
   final SetType pendingLegType;
   final int? savedReps;
   final String? viewingPastId;
+  final bool loggingActive;
+  final WorkoutHomeSection workoutHomeSection;
+  final DietMode dietMode;
   final StatsSection statsSection;
   final int statsWorkoutCard;
   final int statsExerciseCard;
   final String? statsExercise;
+
   /// Selected finished-workout name for the workouts stats section (`null` = all).
   final String? statsWorkout;
   final double weight;
   final int reps;
   final Map<String, ExerciseInputDraft> exerciseDrafts;
   final bool resumeBannerShown;
+  final bool lightTheme;
 
   UiSession copyWith({
     int? tabIndex,
@@ -75,6 +115,9 @@ class UiSession {
     bool clearSavedReps = false,
     String? viewingPastId,
     bool clearViewingPast = false,
+    bool? loggingActive,
+    WorkoutHomeSection? workoutHomeSection,
+    DietMode? dietMode,
     StatsSection? statsSection,
     int? statsWorkoutCard,
     int? statsExerciseCard,
@@ -86,25 +129,35 @@ class UiSession {
     Map<String, ExerciseInputDraft>? exerciseDrafts,
     bool clearExerciseDrafts = false,
     bool? resumeBannerShown,
+    bool? lightTheme,
   }) {
     return UiSession(
       tabIndex: tabIndex ?? this.tabIndex,
-      activeExerciseId:
-          clearActiveExercise ? null : (activeExerciseId ?? this.activeExerciseId),
+      activeExerciseId: clearActiveExercise
+          ? null
+          : (activeExerciseId ?? this.activeExerciseId),
       pendingLegType: pendingLegType ?? this.pendingLegType,
       savedReps: clearSavedReps ? null : (savedReps ?? this.savedReps),
-      viewingPastId: clearViewingPast ? null : (viewingPastId ?? this.viewingPastId),
+      viewingPastId: clearViewingPast
+          ? null
+          : (viewingPastId ?? this.viewingPastId),
+      loggingActive: loggingActive ?? this.loggingActive,
+      workoutHomeSection: workoutHomeSection ?? this.workoutHomeSection,
+      dietMode: dietMode ?? this.dietMode,
       statsSection: statsSection ?? this.statsSection,
       statsWorkoutCard: statsWorkoutCard ?? this.statsWorkoutCard,
       statsExerciseCard: statsExerciseCard ?? this.statsExerciseCard,
       statsExercise: statsExercise ?? this.statsExercise,
-      statsWorkout: clearStatsWorkout ? null : (statsWorkout ?? this.statsWorkout),
+      statsWorkout: clearStatsWorkout
+          ? null
+          : (statsWorkout ?? this.statsWorkout),
       weight: weight ?? this.weight,
       reps: reps ?? this.reps,
       exerciseDrafts: clearExerciseDrafts
           ? const {}
           : (exerciseDrafts ?? this.exerciseDrafts),
       resumeBannerShown: resumeBannerShown ?? this.resumeBannerShown,
+      lightTheme: lightTheme ?? this.lightTheme,
     );
   }
 }
@@ -116,7 +169,11 @@ class AppController extends Notifier<UiSession> {
   AppDatabase get _db => ref.read(databaseProvider);
 
   void setTab(int index) {
-    state = state.copyWith(tabIndex: index, clearViewingPast: index != 1);
+    state = state.copyWith(
+      tabIndex: index,
+      clearViewingPast: index != kTabWorkout,
+      loggingActive: index == kTabWorkout ? state.loggingActive : false,
+    );
   }
 
   static const workoutCardCount = 3;
@@ -126,13 +183,41 @@ class AppController extends Notifier<UiSession> {
     state = state.copyWith(statsSection: section);
   }
 
-  void setStatsWorkoutCard(int index) =>
-      state = state.copyWith(statsWorkoutCard: index.clamp(0, workoutCardCount - 1));
+  void setWorkoutHomeSection(WorkoutHomeSection section) {
+    state = state.copyWith(workoutHomeSection: section);
+    _db.setWorkoutSection(
+      section == WorkoutHomeSection.stats
+          ? WorkoutHomeSectionName.stats
+          : WorkoutHomeSectionName.history,
+    );
+  }
 
-  void setStatsExerciseCard(int index) =>
-      state = state.copyWith(statsExerciseCard: index.clamp(0, exerciseCardCount - 1));
+  Future<void> setDietMode(DietMode mode) async {
+    state = state.copyWith(dietMode: mode, tabIndex: kTabDiet);
+    await _db.setDietMode(mode);
+  }
 
-  void setStatsExercise(String name) => state = state.copyWith(statsExercise: name);
+  Future<void> loadNavPrefs() async {
+    final diet = await _db.getDietSettings();
+    final section = await _db.getWorkoutSection();
+    state = state.copyWith(
+      dietMode: diet.mode,
+      workoutHomeSection: section == WorkoutHomeSectionName.stats
+          ? WorkoutHomeSection.stats
+          : WorkoutHomeSection.history,
+    );
+  }
+
+  void setStatsWorkoutCard(int index) => state = state.copyWith(
+    statsWorkoutCard: index.clamp(0, workoutCardCount - 1),
+  );
+
+  void setStatsExerciseCard(int index) => state = state.copyWith(
+    statsExerciseCard: index.clamp(0, exerciseCardCount - 1),
+  );
+
+  void setStatsExercise(String name) =>
+      state = state.copyWith(statsExercise: name);
 
   void setStatsWorkout(String? name) {
     if (name == null || name.isEmpty) {
@@ -150,11 +235,24 @@ class AppController extends Notifier<UiSession> {
     state = state.copyWith(resumeBannerShown: true);
   }
 
+  Future<void> loadTheme() async {
+    final v = await _db.getMeta(AppDatabase.kThemeLightMetaKey);
+    state = state.copyWith(lightTheme: v == '1');
+  }
+
+  Future<void> setLightTheme(bool light) async {
+    await _db.setMeta(AppDatabase.kThemeLightMetaKey, light ? '1' : '0');
+    state = state.copyWith(lightTheme: light);
+  }
+
   /// Persist current weight/reps into the per-exercise draft map for [exerciseId].
   Map<String, ExerciseInputDraft> _draftsWithCurrent(String? exerciseId) {
     final drafts = Map<String, ExerciseInputDraft>.from(state.exerciseDrafts);
     if (exerciseId != null) {
-      drafts[exerciseId] = ExerciseInputDraft(weight: state.weight, reps: state.reps);
+      drafts[exerciseId] = ExerciseInputDraft(
+        weight: state.weight,
+        reps: state.reps,
+      );
     }
     return drafts;
   }
@@ -164,25 +262,24 @@ class AppController extends Notifier<UiSession> {
     required bool applyPrefill,
     List<Approach>? past,
     int currentSetsLen = 0,
+    Approach? lastCurrentSet,
   }) {
     final prevId = state.activeExerciseId;
     final changed = prevId != id;
     final drafts = _draftsWithCurrent(changed ? prevId : null);
 
-    double weight = state.weight;
-    int reps = state.reps;
-    var usedDraft = false;
+    var weight = state.weight;
+    var reps = state.reps;
 
     if (changed) {
-      final draft = drafts[id];
-      if (draft != null) {
-        weight = draft.weight;
-        reps = draft.reps;
-        usedDraft = true;
-      } else {
-        weight = 60;
-        reps = 8;
-      }
+      final resolved = resolveExerciseInputs(
+        draft: drafts[id],
+        past: applyPrefill ? (past ?? const []) : const [],
+        currentSetsLen: currentSetsLen,
+        lastCurrentSet: lastCurrentSet,
+      );
+      weight = resolved.weight;
+      reps = resolved.reps;
     }
 
     state = state.copyWith(
@@ -193,20 +290,33 @@ class AppController extends Notifier<UiSession> {
       weight: weight,
       reps: reps,
     );
+  }
 
-    if (changed && !usedDraft && applyPrefill && past != null) {
-      _applyPastPrefill(past, currentSetsLen: currentSetsLen);
-    }
+  Future<void> selectExercise(WorkoutSession session, String exerciseId) async {
+    final ex = session.exercises.where((e) => e.id == exerciseId).firstOrNull;
+    if (ex == null) return;
+    final past = await _db.lastPastSetsForExercise(ex.name);
+    setActiveExercise(
+      ex.id,
+      applyPrefill: true,
+      past: past,
+      currentSetsLen: ex.sets.length,
+      lastCurrentSet: ex.sets.isEmpty ? null : ex.sets.last,
+    );
   }
 
   void setPendingLegType(SetType type) {
     if (type != SetType.normal) {
       if (state.pendingLegType == SetType.normal) {
-        state = state.copyWith(pendingLegType: type, savedReps: state.reps, reps: 0);
+        state = state.copyWith(
+          pendingLegType: type,
+          savedReps: state.reps,
+          reps: 0,
+        );
         return;
       }
     } else if (state.pendingLegType != SetType.normal) {
-      final restore = state.savedReps ?? 8;
+      final restore = state.savedReps ?? kDefaultPrefillReps;
       state = state.copyWith(
         pendingLegType: SetType.normal,
         reps: state.reps > 0 ? state.reps : restore,
@@ -215,6 +325,20 @@ class AppController extends Notifier<UiSession> {
       return;
     }
     state = state.copyWith(pendingLegType: type);
+  }
+
+  Future<List<WorkoutExercise>> _withResolvedMultipliers(
+    List<WorkoutExercise> exercises,
+  ) async {
+    final next = <WorkoutExercise>[];
+    for (final ex in exercises) {
+      final mult = await _db.resolveVolumeMultiplier(
+        ex.name,
+        fallback: ex.volumeMultiplier,
+      );
+      next.add(ex.copyWith(volumeMultiplier: mult));
+    }
+    return next;
   }
 
   Future<void> startWorkout({String? templateId, bool replace = false}) async {
@@ -240,15 +364,19 @@ class AppController extends Notifier<UiSession> {
       if (tpl != null) {
         name = tpl.name;
         exercises = tpl.exercises
-            .map((tex) => WorkoutExercise(
-                  id: AppDatabase.newId('ex'),
-                  name: tex.name,
-                  targetSets: tex.targetSets,
-                  volumeMultiplier: tex.volumeMultiplier,
-                ))
+            .map(
+              (tex) => WorkoutExercise(
+                id: AppDatabase.newId('ex'),
+                name: tex.name,
+                targetSets: tex.targetSets,
+                volumeMultiplier: tex.volumeMultiplier,
+              ),
+            )
             .toList();
       }
     }
+
+    exercises = await _withResolvedMultipliers(exercises);
 
     final session = WorkoutSession(
       id: AppDatabase.newId('wo'),
@@ -258,18 +386,60 @@ class AppController extends Notifier<UiSession> {
     );
     await _db.replaceActiveWorkout(session);
     await _db.deleteMeta(kActiveUiDraftMetaKey);
+    final first = exercises.first;
+    final past = await _db.lastPastSetsForExercise(first.name);
+    final resolved = resolveExerciseInputs(past: past, currentSetsLen: 0);
     state = state.copyWith(
-      tabIndex: 1,
-      activeExerciseId: exercises.first.id,
+      tabIndex: kTabWorkout,
+      loggingActive: true,
+      activeExerciseId: first.id,
       pendingLegType: SetType.normal,
       clearSavedReps: true,
       clearViewingPast: true,
       clearExerciseDrafts: true,
-      weight: 60,
-      reps: 8,
+      weight: resolved.weight,
+      reps: resolved.reps,
     );
-    final past = await _db.lastPastSetsForExercise(exercises.first.name);
-    _applyPastPrefill(past, currentSetsLen: 0);
+  }
+
+  Future<WorkoutSession> _applyStoredMultipliers(WorkoutSession session) async {
+    final exercises = await _withResolvedMultipliers(session.exercises);
+    final changed = [
+      for (var i = 0; i < exercises.length; i++)
+        exercises[i].volumeMultiplier != session.exercises[i].volumeMultiplier,
+    ].any((v) => v);
+    if (!changed) return session;
+    final next = session.copyWith(
+      exercises: exercises.map(withAggregates).toList(),
+    );
+    final withTon = next.copyWith(tonnage: sessionTonnage(next));
+    await _persistSession(withTon);
+    return withTon;
+  }
+
+  Future<void> openActiveWorkout() async {
+    final active = await ref.read(activeWorkoutProvider.future);
+    if (active == null) return;
+    final session = await _applyStoredMultipliers(active);
+    final currentId =
+        state.activeExerciseId ?? session.exercises.firstOrNull?.id;
+    state = state.copyWith(
+      tabIndex: kTabWorkout,
+      loggingActive: true,
+      clearViewingPast: true,
+      clearActiveExercise: true,
+    );
+    if (currentId != null) {
+      await selectExercise(session, currentId);
+    }
+  }
+
+  void closeActiveWorkout() {
+    state = state.copyWith(
+      loggingActive: false,
+      pendingLegType: SetType.normal,
+      clearSavedReps: true,
+    );
   }
 
   Future<void> _persistSession(WorkoutSession session) async {
@@ -320,7 +490,9 @@ class AppController extends Notifier<UiSession> {
     await _persistSession(next);
 
     final drafts = _draftsWithCurrent(exId);
-    final restoreReps = type != SetType.normal ? (state.savedReps ?? 8) : state.reps;
+    final restoreReps = type != SetType.normal
+        ? (state.savedReps ?? kDefaultPrefillReps)
+        : state.reps;
     state = state.copyWith(
       pendingLegType: SetType.normal,
       clearSavedReps: true,
@@ -329,9 +501,14 @@ class AppController extends Notifier<UiSession> {
     );
     if (type == SetType.normal) {
       final past = await _db.lastPastSetsForExercise(updatedEx.name);
-      _applyPastPrefill(past, currentSetsLen: updatedEx.sets.length);
-      // Refresh draft with post-prefill values.
+      final resolved = resolveExerciseInputs(
+        past: past,
+        currentSetsLen: updatedEx.sets.length,
+        lastCurrentSet: updatedEx.sets.isEmpty ? null : updatedEx.sets.last,
+      );
       state = state.copyWith(
+        weight: resolved.weight,
+        reps: resolved.reps,
         exerciseDrafts: _draftsWithCurrent(exId),
       );
     }
@@ -407,26 +584,49 @@ class AppController extends Notifier<UiSession> {
     if (exIndex < 0) return;
     final exercises = [...active.exercises];
     final ex = exercises[exIndex];
-    final updated = withAggregates(
-      ex.copyWith(volumeMultiplier: multiplier.clamp(1, 2)),
-    );
+    final nextMult = multiplier.clamp(1, 2);
+    final updated = withAggregates(ex.copyWith(volumeMultiplier: nextMult));
     exercises[exIndex] = updated;
     final next = active.copyWith(
       exercises: exercises,
       tonnage: sessionTonnage(active.copyWith(exercises: exercises)),
     );
     await _persistSession(next);
+    await _db.setExerciseDoubleVolume(ex.name, nextMult == 2);
   }
 
   Future<void> addExercise(WorkoutSession active, String name) async {
+    final trimmed = name.trim();
+    final mult = await _db.resolveVolumeMultiplier(trimmed);
     final ex = WorkoutExercise(
       id: AppDatabase.newId('ex'),
-      name: name.trim(),
+      name: trimmed,
       targetSets: 4,
+      volumeMultiplier: mult,
     );
     final next = active.copyWith(exercises: [...active.exercises, ex]);
     await _persistSession(next);
-    setActiveExercise(ex.id, applyPrefill: false);
+    await selectExercise(next, ex.id);
+  }
+
+  Future<void> deleteExercise(WorkoutSession session, String exerciseId) async {
+    if (session.exercises.length <= 1) return;
+    final exercises = session.exercises
+        .where((e) => e.id != exerciseId)
+        .toList();
+    final next = session.copyWith(
+      exercises: exercises,
+      tonnage: sessionTonnage(session.copyWith(exercises: exercises)),
+    );
+    await _persistSession(next);
+    if (state.activeExerciseId == exerciseId) {
+      final fallback = exercises.firstOrNull;
+      if (fallback != null) {
+        await selectExercise(next, fallback.id);
+      } else {
+        state = state.copyWith(clearActiveExercise: true);
+      }
+    }
   }
 
   Future<void> finishWorkout(WorkoutSession active) async {
@@ -435,7 +635,8 @@ class AppController extends Notifier<UiSession> {
       await _db.cancelActiveWorkout();
       await _db.deleteMeta(kActiveUiDraftMetaKey);
       state = state.copyWith(
-        tabIndex: 0,
+        tabIndex: kTabTemplates,
+        loggingActive: false,
         clearActiveExercise: true,
         clearExerciseDrafts: true,
       );
@@ -444,19 +645,29 @@ class AppController extends Notifier<UiSession> {
     await _db.finishWorkout(active);
     await _db.deleteMeta(kActiveUiDraftMetaKey);
     state = state.copyWith(
-      tabIndex: 2,
+      tabIndex: kTabWorkout,
+      loggingActive: false,
+      workoutHomeSection: WorkoutHomeSection.stats,
       clearActiveExercise: true,
       clearViewingPast: true,
       clearExerciseDrafts: true,
     );
   }
 
-  Future<void> saveTemplate(WorkoutTemplate tpl) => _db.upsertTemplate(tpl);
+  Future<void> saveTemplate(WorkoutTemplate tpl) async {
+    await _db.upsertTemplate(tpl);
+    for (final ex in tpl.exercises) {
+      if (ex.name.trim().isEmpty) continue;
+      await _db.setExerciseDoubleVolume(ex.name, ex.volumeMultiplier == 2);
+    }
+  }
 
   Future<void> deleteTemplate(String id) => _db.deleteTemplate(id);
 
   /// Removes scenario-guide demo template/workouts. Safe for user data.
-  Future<void> cleanupGuideDemo({List<String> extraWorkoutIds = const []}) async {
+  Future<void> cleanupGuideDemo({
+    List<String> extraWorkoutIds = const [],
+  }) async {
     const demoName = 'Демо · гайд';
     const demoTplId = 'tpl-guide-demo';
 
@@ -481,6 +692,7 @@ class AppController extends Notifier<UiSession> {
     await _db.deleteTemplate(demoTplId);
 
     state = state.copyWith(
+      loggingActive: false,
       clearActiveExercise: true,
       clearExerciseDrafts: true,
       clearViewingPast: true,
@@ -494,12 +706,14 @@ class AppController extends Notifier<UiSession> {
       id: AppDatabase.newId('tpl'),
       name: '${tpl.name} · копия',
       exercises: tpl.exercises
-          .map((e) => TemplateExercise(
-                id: AppDatabase.newId('tex'),
-                name: e.name,
-                targetSets: e.targetSets,
-                volumeMultiplier: e.volumeMultiplier,
-              ))
+          .map(
+            (e) => TemplateExercise(
+              id: AppDatabase.newId('tex'),
+              name: e.name,
+              targetSets: e.targetSets,
+              volumeMultiplier: e.volumeMultiplier,
+            ),
+          )
           .toList(),
     );
     if (idx >= 0) {
@@ -511,14 +725,14 @@ class AppController extends Notifier<UiSession> {
 
   Future<void> clearAllData() async {
     await _db.clearAllData();
-    state = UiSession(tabIndex: state.tabIndex);
+    state = UiSession(tabIndex: state.tabIndex, lightTheme: state.lightTheme);
   }
 
   Future<String> exportBackupJson() => _db.exportBackupJson();
 
   Future<void> importBackupJson(String raw) async {
     await _db.importBackupJson(raw);
-    state = UiSession(tabIndex: state.tabIndex);
+    state = UiSession(tabIndex: state.tabIndex, lightTheme: state.lightTheme);
   }
 
   Future<void> openPastWorkout(String id) async {
@@ -526,15 +740,15 @@ class AppController extends Notifier<UiSession> {
     final firstEx = session?.exercises.firstOrNull;
     state = state.copyWith(
       viewingPastId: id,
-      tabIndex: 1,
-      activeExerciseId: firstEx?.id,
+      tabIndex: kTabWorkout,
+      loggingActive: false,
+      clearActiveExercise: true,
       pendingLegType: SetType.normal,
       clearSavedReps: true,
       clearExerciseDrafts: true,
     );
-    if (firstEx != null) {
-      final past = await _db.lastPastSetsForExercise(firstEx.name);
-      _applyPastPrefill(past, currentSetsLen: firstEx.sets.length);
+    if (session != null && firstEx != null) {
+      await selectExercise(session, firstEx.id);
     }
   }
 
@@ -565,9 +779,7 @@ class AppController extends Notifier<UiSession> {
       'weight': state.weight,
       'reps': state.reps,
       'savedReps': state.savedReps,
-      'drafts': {
-        for (final e in drafts.entries) e.key: e.value.toJson(),
-      },
+      'drafts': {for (final e in drafts.entries) e.key: e.value.toJson()},
     };
     await _db.setMeta(kActiveUiDraftMetaKey, jsonEncode(payload));
     // Keep in-memory drafts warm too.
@@ -594,7 +806,9 @@ class AppController extends Notifier<UiSession> {
       final weight = (map['weight'] as num?)?.toDouble() ?? state.weight;
       final reps = (map['reps'] as num?)?.toInt() ?? state.reps;
       final saved = map['savedReps'];
-      final savedReps = saved is int ? saved : (saved is num ? saved.toInt() : null);
+      final savedReps = saved is int
+          ? saved
+          : (saved is num ? saved.toInt() : null);
       state = state.copyWith(
         activeExerciseId: map['activeExerciseId'] as String?,
         pendingLegType: pending,
@@ -614,18 +828,8 @@ class AppController extends Notifier<UiSession> {
   }
 
   Future<void> markGuideSeen() => _db.setMeta(kGuideSeenMetaKey, '1');
-
-  void _applyPastPrefill(List<Approach> past, {required int currentSetsLen}) {
-    if (state.pendingLegType != SetType.normal) return;
-    if (currentSetsLen >= past.length) return;
-    final next = past[currentSetsLen];
-    if (next.legs.isEmpty) return;
-    final main = next.legs.firstWhere(
-      (l) => l.type == SetType.normal,
-      orElse: () => next.legs.first,
-    );
-    state = state.copyWith(weight: main.weight, reps: main.reps);
-  }
 }
 
-final appControllerProvider = NotifierProvider<AppController, UiSession>(AppController.new);
+final appControllerProvider = NotifierProvider<AppController, UiSession>(
+  AppController.new,
+);

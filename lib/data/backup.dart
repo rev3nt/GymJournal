@@ -1,20 +1,33 @@
 import 'dart:convert';
 
+import '../domain/diet.dart';
 import '../domain/models.dart';
 
-const backupFormatVersion = 1;
+const backupFormatVersion = 3;
 const backupAppId = 'lift_log';
 
 class BackupData {
   const BackupData({
     required this.templates,
     required this.workouts,
+    this.exercisePrefs = const {},
+    this.dishes = const [],
+    this.foodEntries = const [],
+    this.bodyWeights = const [],
+    this.dietDailyKcal,
+    this.dietMode = DietMode.week,
     this.exportedAt,
     this.version = backupFormatVersion,
   });
 
   final List<WorkoutTemplate> templates;
   final List<WorkoutSession> workouts;
+  final Map<String, bool> exercisePrefs;
+  final List<Dish> dishes;
+  final List<FoodEntry> foodEntries;
+  final List<BodyWeight> bodyWeights;
+  final int? dietDailyKcal;
+  final DietMode dietMode;
   final DateTime? exportedAt;
   final int version;
 }
@@ -26,9 +39,16 @@ class BackupCodec {
     final map = <String, dynamic>{
       'version': data.version,
       'app': backupAppId,
-      'exportedAt': (data.exportedAt ?? DateTime.now().toUtc()).toIso8601String(),
+      'exportedAt': (data.exportedAt ?? DateTime.now().toUtc())
+          .toIso8601String(),
       'templates': data.templates.map(_templateToJson).toList(),
       'workouts': data.workouts.map(_sessionToJson).toList(),
+      'exercisePrefs': data.exercisePrefs,
+      'dishes': data.dishes.map((d) => d.toJson()).toList(),
+      'foodEntries': data.foodEntries.map((e) => e.toJson()).toList(),
+      'bodyWeights': data.bodyWeights.map((w) => w.toJson()).toList(),
+      'dietDailyKcal': data.dietDailyKcal,
+      'dietMode': data.dietMode.name,
     };
     return const JsonEncoder.withIndent('  ').convert(map);
   }
@@ -48,6 +68,16 @@ class BackupCodec {
       throw const FormatException('Неподдерживаемая версия резервной копии');
     }
 
+    final prefs = <String, bool>{};
+    final prefsRaw = map['exercisePrefs'];
+    if (prefsRaw is Map) {
+      for (final e in prefsRaw.entries) {
+        final key = e.key.toString().trim();
+        if (key.isEmpty) continue;
+        prefs[key] = e.value == true;
+      }
+    }
+
     final templatesRaw = map['templates'];
     final workoutsRaw = map['workouts'];
     if (templatesRaw is! List || workoutsRaw is! List) {
@@ -55,12 +85,16 @@ class BackupCodec {
     }
 
     final templates = templatesRaw.map((e) {
-      if (e is! Map) throw const FormatException('Повреждён шаблон в файле');
+      if (e is! Map) {
+        throw const FormatException('Повреждён шаблон в файле');
+      }
       return _templateFromJson(Map<String, dynamic>.from(e));
     }).toList();
 
     final workouts = workoutsRaw.map((e) {
-      if (e is! Map) throw const FormatException('Повреждена тренировка в файле');
+      if (e is! Map) {
+        throw const FormatException('Повреждена тренировка в файле');
+      }
       return _sessionFromJson(Map<String, dynamic>.from(e));
     }).toList();
 
@@ -69,26 +103,70 @@ class BackupCodec {
       throw const FormatException('В копии больше одной активной тренировки');
     }
 
+    final dishes = <Dish>[];
+    final dishesRaw = map['dishes'];
+    if (dishesRaw is List) {
+      for (final e in dishesRaw) {
+        if (e is! Map) {
+          throw const FormatException('Повреждено блюдо в файле');
+        }
+        dishes.add(Dish.fromJson(Map<String, dynamic>.from(e)));
+      }
+    }
+
+    final foodEntries = <FoodEntry>[];
+    final entriesRaw = map['foodEntries'];
+    if (entriesRaw is List) {
+      for (final e in entriesRaw) {
+        if (e is! Map) {
+          throw const FormatException('Повреждена запись еды в файле');
+        }
+        foodEntries.add(FoodEntry.fromJson(Map<String, dynamic>.from(e)));
+      }
+    }
+
+    final bodyWeights = <BodyWeight>[];
+    final weightsRaw = map['bodyWeights'];
+    if (weightsRaw is List) {
+      for (final e in weightsRaw) {
+        if (e is! Map) {
+          throw const FormatException('Повреждена запись веса в файле');
+        }
+        bodyWeights.add(BodyWeight.fromJson(Map<String, dynamic>.from(e)));
+      }
+    }
+
+    final dietKcalRaw = map['dietDailyKcal'];
+    final dietDailyKcal = dietKcalRaw is num ? dietKcalRaw.round() : null;
+
     return BackupData(
       version: version,
       exportedAt: _parseDate(map['exportedAt']),
       templates: templates,
       workouts: workouts,
+      exercisePrefs: prefs,
+      dishes: dishes,
+      foodEntries: foodEntries,
+      bodyWeights: bodyWeights,
+      dietDailyKcal: dietDailyKcal,
+      dietMode: DietModeLabel.fromName(map['dietMode'] as String?),
     );
   }
 
   Map<String, dynamic> _templateToJson(WorkoutTemplate tpl) => {
-        'id': tpl.id,
-        'name': tpl.name,
-        'exercises': tpl.exercises
-            .map((e) => {
-                  'id': e.id,
-                  'name': e.name,
-                  'targetSets': e.targetSets,
-                  'volumeMultiplier': e.volumeMultiplier,
-                })
-            .toList(),
-      };
+    'id': tpl.id,
+    'name': tpl.name,
+    'exercises': tpl.exercises
+        .map(
+          (e) => {
+            'id': e.id,
+            'name': e.name,
+            'targetSets': e.targetSets,
+            'volumeMultiplier': e.volumeMultiplier,
+          },
+        )
+        .toList(),
+  };
 
   WorkoutTemplate _templateFromJson(Map<String, dynamic> json) {
     final exercisesRaw = json['exercises'];
@@ -104,44 +182,49 @@ class BackupCodec {
           id: _reqString(m, 'id'),
           name: _reqString(m, 'name'),
           targetSets: _asInt(m['targetSets'], fallback: 4),
-          volumeMultiplier: _asInt(m['volumeMultiplier'], fallback: 1).clamp(1, 2),
+          volumeMultiplier: _asInt(
+            m['volumeMultiplier'],
+            fallback: 1,
+          ).clamp(1, 2),
         );
       }).toList(),
     );
   }
 
   Map<String, dynamic> _sessionToJson(WorkoutSession session) => {
-        'id': session.id,
-        'name': session.name,
-        'startedAt': session.startedAt.toIso8601String(),
-        'finishedAt': session.finishedAt?.toIso8601String(),
-        'tonnage': session.tonnage,
-        'exercises': session.exercises.map(_exerciseToJson).toList(),
-      };
+    'id': session.id,
+    'name': session.name,
+    'startedAt': session.startedAt.toIso8601String(),
+    'finishedAt': session.finishedAt?.toIso8601String(),
+    'tonnage': session.tonnage,
+    'exercises': session.exercises.map(_exerciseToJson).toList(),
+  };
 
   Map<String, dynamic> _exerciseToJson(WorkoutExercise ex) => {
-        'id': ex.id,
-        'name': ex.name,
-        'targetSets': ex.targetSets,
-        'volumeMultiplier': ex.volumeMultiplier,
-        'volume': ex.volume,
-        'best1rm': ex.best1rm,
-        'sets': ex.sets.map(_approachToJson).toList(),
-      };
+    'id': ex.id,
+    'name': ex.name,
+    'targetSets': ex.targetSets,
+    'volumeMultiplier': ex.volumeMultiplier,
+    'volume': ex.volume,
+    'best1rm': ex.best1rm,
+    'sets': ex.sets.map(_approachToJson).toList(),
+  };
 
   Map<String, dynamic> _approachToJson(Approach set) => {
-        'id': set.id,
-        'at': set.at.toIso8601String(),
-        'legs': set.legs
-            .map((leg) => {
-                  'id': leg.id,
-                  'weight': leg.weight,
-                  'reps': leg.reps,
-                  'type': leg.type.name,
-                  'at': leg.at.toIso8601String(),
-                })
-            .toList(),
-      };
+    'id': set.id,
+    'at': set.at.toIso8601String(),
+    'legs': set.legs
+        .map(
+          (leg) => {
+            'id': leg.id,
+            'weight': leg.weight,
+            'reps': leg.reps,
+            'type': leg.type.name,
+            'at': leg.at.toIso8601String(),
+          },
+        )
+        .toList(),
+  };
 
   WorkoutSession _sessionFromJson(Map<String, dynamic> json) {
     final exercisesRaw = json['exercises'];
@@ -174,7 +257,10 @@ class BackupCodec {
       id: _reqString(json, 'id'),
       name: _reqString(json, 'name'),
       targetSets: _asInt(json['targetSets'], fallback: 4),
-      volumeMultiplier: _asInt(json['volumeMultiplier'], fallback: 1).clamp(1, 2),
+      volumeMultiplier: _asInt(
+        json['volumeMultiplier'],
+        fallback: 1,
+      ).clamp(1, 2),
       volume: _asDouble(json['volume']),
       best1rm: _asDouble(json['best1rm']),
       sets: setsRaw.map((e) {

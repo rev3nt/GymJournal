@@ -83,22 +83,23 @@ class GuideShowcase extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     return Showcase(
       key: guideKey,
       title: title,
       description: description,
       tooltipPosition: tooltipPosition,
-      tooltipBackgroundColor: AppColors.surface,
-      textColor: AppColors.fg,
-      titleTextStyle: const TextStyle(
+      tooltipBackgroundColor: colors.surface,
+      textColor: colors.fg,
+      titleTextStyle: TextStyle(
         fontWeight: FontWeight.w700,
         fontSize: 16,
-        color: AppColors.fg,
+        color: colors.fg,
       ),
-      descTextStyle: const TextStyle(
+      descTextStyle: TextStyle(
         fontSize: 13,
         height: 1.35,
-        color: AppColors.muted,
+        color: colors.muted,
       ),
       overlayColor: Colors.black,
       overlayOpacity: 0.62,
@@ -135,7 +136,7 @@ ShowcaseView registerGuideShowcaseView() {
         type: TooltipDefaultActionType.next,
         name: 'Далее',
         backgroundColor: AppColors.accent,
-        textStyle: const TextStyle(
+        textStyle: TextStyle(
           color: AppColors.accentOn,
           fontWeight: FontWeight.w700,
           fontSize: 13,
@@ -230,12 +231,17 @@ Future<void> startScenarioGuide(BuildContext context, WidgetRef ref) async {
 
     await _waitFrames();
     final playPhase = await _runShowcase([GuideKeys.demoTemplatePlay]);
-    if (playPhase == _ShowcaseOutcome.dismissed || _aborted || !context.mounted) {
+    if (playPhase == _ShowcaseOutcome.dismissed ||
+        _aborted ||
+        !context.mounted) {
       await _finishAborted(controller, cleanup: true);
       return;
     }
 
-    await controller.startWorkout(templateId: kGuideDemoTemplateId, replace: true);
+    await controller.startWorkout(
+      templateId: kGuideDemoTemplateId,
+      replace: true,
+    );
     await _waitFrames(3);
     _throwIfAborted();
     if (!context.mounted) return;
@@ -245,7 +251,9 @@ Future<void> startScenarioGuide(BuildContext context, WidgetRef ref) async {
       GuideKeys.addExtra,
       GuideKeys.finishWorkout,
     ]);
-    if (workoutUi == _ShowcaseOutcome.dismissed || _aborted || !context.mounted) {
+    if (workoutUi == _ShowcaseOutcome.dismissed ||
+        _aborted ||
+        !context.mounted) {
       await _finishAborted(controller, cleanup: true);
       return;
     }
@@ -294,19 +302,32 @@ Future<void> startScenarioGuide(BuildContext context, WidgetRef ref) async {
           'можно закрыть приложение и продолжить позже.',
     );
     if (!finishedTip || !context.mounted) {
-      await _finishAborted(controller, cleanup: true, extraWorkoutIds: [firstWorkoutId]);
+      await _finishAborted(
+        controller,
+        cleanup: true,
+        extraWorkoutIds: [firstWorkoutId],
+      );
       return;
     }
     _throwIfAborted();
 
-    await controller.startWorkout(templateId: kGuideDemoTemplateId, replace: true);
+    await controller.startWorkout(
+      templateId: kGuideDemoTemplateId,
+      replace: true,
+    );
     await _waitFrames(3);
     _throwIfAborted();
     if (!context.mounted) return;
 
     final prefillPhase = await _runShowcase([GuideKeys.weightField]);
-    if (prefillPhase == _ShowcaseOutcome.dismissed || _aborted || !context.mounted) {
-      await _finishAborted(controller, cleanup: true, extraWorkoutIds: [firstWorkoutId]);
+    if (prefillPhase == _ShowcaseOutcome.dismissed ||
+        _aborted ||
+        !context.mounted) {
+      await _finishAborted(
+        controller,
+        cleanup: true,
+        extraWorkoutIds: [firstWorkoutId],
+      );
       return;
     }
 
@@ -318,20 +339,32 @@ Future<void> startScenarioGuide(BuildContext context, WidgetRef ref) async {
           'не нужно вспоминать рабочие веса вручную.',
     );
     if (!prefillTip || !context.mounted) {
-      await _finishAborted(controller, cleanup: true, extraWorkoutIds: [firstWorkoutId]);
+      await _finishAborted(
+        controller,
+        cleanup: true,
+        extraWorkoutIds: [firstWorkoutId],
+      );
       return;
     }
     _throwIfAborted();
 
     final session2 = await ref.read(activeWorkoutProvider.future);
     if (session2 == null || !context.mounted) {
-      await _finishAborted(controller, cleanup: true, extraWorkoutIds: [firstWorkoutId]);
+      await _finishAborted(
+        controller,
+        cleanup: true,
+        extraWorkoutIds: [firstWorkoutId],
+      );
       return;
     }
     await controller.logSet(session2);
     final toFinish2 = await ref.read(activeWorkoutProvider.future);
     if (toFinish2 == null || !context.mounted) {
-      await _finishAborted(controller, cleanup: true, extraWorkoutIds: [firstWorkoutId]);
+      await _finishAborted(
+        controller,
+        cleanup: true,
+        extraWorkoutIds: [firstWorkoutId],
+      );
       return;
     }
     final secondWorkoutId = toFinish2.id;
@@ -340,10 +373,13 @@ Future<void> startScenarioGuide(BuildContext context, WidgetRef ref) async {
     _throwIfAborted();
     if (!context.mounted) return;
 
-    controller.setTab(2);
+    controller.setTab(kTabWorkout);
+    controller.setWorkoutHomeSection(WorkoutHomeSection.stats);
     await _waitFrames();
     final statsPhase = await _runShowcase([GuideKeys.statsTitle]);
-    if (statsPhase == _ShowcaseOutcome.dismissed || _aborted || !context.mounted) {
+    if (statsPhase == _ShowcaseOutcome.dismissed ||
+        _aborted ||
+        !context.mounted) {
       await _finishAborted(
         controller,
         cleanup: true,
@@ -356,7 +392,7 @@ Future<void> startScenarioGuide(BuildContext context, WidgetRef ref) async {
       context,
       title: 'Статистика и бэкап',
       body:
-          'Здесь тоннаж и рабочие веса. Резервную копию JSON можно скачать на экране шаблонов. '
+          'Статистика открывается во вкладке «Тренировка». Резервную копию JSON можно скачать в настройках — шестерёнка на экране шаблонов. '
           'Сейчас удалим демо-тренировки и шаблон — ваши данные не трогаем.',
       continueLabel: 'Готово',
     );
@@ -378,7 +414,7 @@ Future<void> startScenarioGuide(BuildContext context, WidgetRef ref) async {
     controller.setTab(0);
     await controller.markGuideSeen();
     if (context.mounted) {
-      showAppToast(context, 'Демо удалено — «?» повторит тур');
+      showAppToast(context, 'Демо удалено — гайд можно снова открыть в настройках');
     }
   } on _GuideAborted {
     await _finishAborted(controller, cleanup: true);
@@ -396,7 +432,11 @@ Future<void> startHybridGuide(BuildContext context, WidgetRef ref) {
   return startScenarioGuide(context, ref);
 }
 
-Future<void> showUserGuide(BuildContext context, WidgetRef ref, {bool markSeen = true}) {
+Future<void> showUserGuide(
+  BuildContext context,
+  WidgetRef ref, {
+  bool markSeen = true,
+}) {
   return startScenarioGuide(context, ref);
 }
 
@@ -413,7 +453,7 @@ Future<bool> _gateActiveWorkout(BuildContext context, WidgetRef ref) async {
     title: 'Для гайда нужна чистая сессия',
     message:
         'Сейчас есть незавершённая тренировка. Заменить её демо-сценарием? '
-        'Иначе откройте гайд позже через «?».',
+        'Иначе откройте гайд позже в настройках.',
     confirmLabel: 'Заменить',
     destructive: true,
   );
@@ -520,12 +560,15 @@ Future<bool> showGuideTip(
               const SizedBox(height: 14),
               Text(
                 title,
-                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               const SizedBox(height: 10),
               Text(
                 body,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 15,
                   height: 1.45,
                   color: AppColors.fg,
